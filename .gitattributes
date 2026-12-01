@@ -1,7 +1,0 @@
-# .gitattributes = per-file rules for git.
-# "text eol=lf" = always use Linux line endings (LF) for these files, even on Windows
-# (Windows normally uses CRLF). Shell scripts with CRLF fail in Linux with errors like
-# "bad interpreter", and these files are used inside Linux containers.
-*.sh text eol=lf
-*.yaml text eol=lf
-*.go text eol=lf

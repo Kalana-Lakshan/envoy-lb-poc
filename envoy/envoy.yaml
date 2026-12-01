@@ -1,112 +1,48 @@
-# envoy.yaml - stock Envoy, static config, round robin across 3 Go backends.
-# Request path:  listener -> HTTP connection manager -> route -> cluster -> LB -> endpoint
-#
-# "Static" = Envoy reads this file once at startup. To apply a change, recreate
-# the container:  docker compose up -d --force-recreate envoy
-# (Phase 5 would send the same objects over xDS from a Go control plane instead.)
-#
-# YAML basics: indentation = nesting, "- " = list item, "key: value" = a field,
-# "{ a: 1, b: 2 }" = the same as writing a: 1 and b: 2 on separate indented lines.
+# Envoy config: ROUND ROBIN load balancing across 3 backends.
+# A request flows:  listener (port 10000) -> route -> cluster "backends" -> one backend
 
-# ---------------------------------------------------------------------------
-# ADMIN: Envoy's own control panel. NOT for user traffic.
-# Try: curl.exe localhost:9901/clusters   (per-host counters + health)
-#      curl.exe localhost:9901/config_dump (the config Envoy is really running)
-# ---------------------------------------------------------------------------
+# Envoy's admin page (not for users). Try: curl.exe localhost:9901/clusters
 admin:
   address:
-    # 0.0.0.0 = listen on every network interface (needed inside a container).
-    socket_address: { address: 0.0.0.0, port_value: 9901 }   # curl localhost:9901/clusters
+    socket_address: { address: 0.0.0.0, port_value: 9901 }
 
-# Everything below is defined in this file ("static"), not fetched from a control plane.
 static_resources:
 
-  # -------------------------------------------------------------------------
-  # LISTENERS: the "front doors" - ports where Envoy accepts connections.
-  # -------------------------------------------------------------------------
+  # LISTENER: Envoy accepts requests on port 10000.
   listeners:
-  - name: listener_http                # any name; shows up in stats and logs
+  - name: listener_http
     address:
-      socket_address: { address: 0.0.0.0, port_value: 10000 } # clients (curl) call this
-    # A filter chain = what to do with each accepted connection.
+      socket_address: { address: 0.0.0.0, port_value: 10000 }
     filter_chains:
     - filters:
-      # NETWORK filter that understands HTTP. Without it, Envoy only sees raw TCP bytes.
+      # This filter makes Envoy understand HTTP.
       - name: envoy.filters.network.http_connection_manager
-        # typed_config = the settings of this filter. "@type" says which config type it is.
         typed_config:
           "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
-          stat_prefix: ingress_http           # prefix for this listener's stats (/stats)
-
-          # ---------------------------------------------------------------
-          # ACCESS LOG: after each request, write ONE JSON line to stdout.
-          # Docker keeps stdout as the container's logs -> the Go viewer reads them.
-          # Each %...% is a placeholder ("command operator") Envoy fills in.
-          # Envoy buffers these lines, so they can appear ~1 s after the request.
-          # ---------------------------------------------------------------
-          access_log:                       # one JSON line per request -> the Go viewer reads these
-          - name: envoy.access_loggers.stdout
-            typed_config:
-              "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
-              log_format:
-                json_format:                       # each key below becomes a JSON field
-                  time: "%START_TIME%"             # when the request arrived
-                  method: "%REQ(:METHOD)%"         # GET, POST, ... (:METHOD is an HTTP/2-style pseudo-header)
-                  path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"  # original path if rewritten, else the path
-                  user: "%REQ(X-USER-ID)%"         # request header sent by curl -H "X-User-Id: ..."
-                  cluster: "%UPSTREAM_CLUSTER%"    # which cluster the route chose ("backends")
-                  upstream: "%UPSTREAM_HOST%"     # ip:port Envoy's load balancer picked
-                  backend: "%RESP(X-BACKEND)%"    # name the backend put in its response header
-                  status: "%RESPONSE_CODE%"        # 200, 503, ...
-                  flags: "%RESPONSE_FLAGS%"       # e.g. UH = no healthy upstream ("-" = nothing special)
-                  duration_ms: "%DURATION%"        # total time in ms, as seen by Envoy
-
-          # ---------------------------------------------------------------
-          # ROUTES: decide WHERE a request goes.
-          # ---------------------------------------------------------------
+          stat_prefix: ingress_http
+          # ROUTE: every path ("/" prefix) goes to the cluster "backends".
           route_config:
-            name: local_route
-            virtual_hosts:                   # a virtual host = rules for a set of domain names
-            - name: backend_service
-              domains: ["*"]                 # match any Host header (localhost:10000, ...)
+            virtual_hosts:
+            - name: all
+              domains: ["*"]
               routes:
-              - match: { prefix: "/" }       # every path starts with "/", so this matches everything
-                route:
-                  cluster: backends          # send it to the cluster named "backends" below
-
-          # ---------------------------------------------------------------
-          # HTTP FILTERS: a chain each request passes through (auth, rate
-          # limits, ... would go here in a real gateway).
-          # ---------------------------------------------------------------
+              - match: { prefix: "/" }
+                route: { cluster: backends }
+          # The router forwards the request to the chosen backend.
           http_filters:
-          - name: envoy.filters.http.router     # must be the last HTTP filter
-            # The router is the filter that actually forwards the request upstream.
+          - name: envoy.filters.http.router
             typed_config:
               "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
 
-  # -------------------------------------------------------------------------
-  # CLUSTERS: groups of upstream hosts. THIS is where load balancing happens.
-  # -------------------------------------------------------------------------
+  # CLUSTER: the group of backends, and HOW to pick one.
   clusters:
-  - name: backends              # the route above points here by this name
-    type: STRICT_DNS            # resolve the docker-compose service names
-    # (backend1 is a NAME; Docker's built-in DNS turns it into an IP like 172.19.0.2)
-    dns_lookup_family: V4_ONLY  # only ask DNS for IPv4 addresses
-    connect_timeout: 1s         # give up on a host that doesn't accept a TCP connection in 1 s
-    lb_policy: ROUND_ROBIN      # Phase 3: LEAST_REQUEST, RANDOM, RING_HASH, MAGLEV
-    # ^ The load-balancing algorithm. Envoy implements it; we only choose it.
-    #   ROUND_ROBIN = each host in turn: 1, 2, 3, 1, 2, 3 ...
-    load_assignment:            # the list of hosts ("endpoints") in this cluster
-      cluster_name: backends    # must match the cluster name
+  - name: backends
+    type: STRICT_DNS             # find backends by their docker-compose names
+    lb_policy: ROUND_ROBIN       # the load balancing algorithm: 1, 2, 3, 1, 2, 3 ...
+    load_assignment:
+      cluster_name: backends
       endpoints:
-      - lb_endpoints:           # one group (locality) holding all 3 hosts
-        - endpoint:
-            address:
-              # Port 8080 INSIDE the Docker network (not 8081: that is only for curl from Windows).
-              socket_address: { address: backend1, port_value: 8080 }
-        - endpoint:
-            address:
-              socket_address: { address: backend2, port_value: 8080 }
-        - endpoint:
-            address:
-              socket_address: { address: backend3, port_value: 8080 }
+      - lb_endpoints:
+        - endpoint: { address: { socket_address: { address: backend1, port_value: 8080 } } }
+        - endpoint: { address: { socket_address: { address: backend2, port_value: 8080 } } }
+        - endpoint: { address: { socket_address: { address: backend3, port_value: 8080 } } }

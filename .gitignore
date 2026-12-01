@@ -1,11 +1,5 @@
-# .gitignore = files git should NOT track or commit. One pattern per line.
-
-# Compiled Windows programs (e.g. from "go build").
+# Files git should not track.
 *.exe
-# Saved Envoy logs for offline viewer practice (README Day 3).
-sample.log
-# Binaries "go build" creates inside the module folders on Linux/macOS (no .exe there).
 /backend/backend
-/viewer/viewer
 # internal planning document - not for the repo
 *.pdf
