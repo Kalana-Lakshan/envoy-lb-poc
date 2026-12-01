@@ -1,0 +1,6 @@
+*.exe
+sample.log
+# internal planning document - not for the repo
+*.pdf
+/backend/backend
+/viewer/viewer

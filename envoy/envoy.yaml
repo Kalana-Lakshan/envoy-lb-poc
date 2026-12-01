@@ -1,0 +1,66 @@
+# envoy.yaml - stock Envoy, static config, round robin across 3 Go backends.
+# Request path:  listener -> HTTP connection manager -> route -> cluster -> LB -> endpoint
+admin:
+  address:
+    socket_address: { address: 0.0.0.0, port_value: 9901 }   # curl localhost:9901/clusters
+
+static_resources:
+  listeners:
+  - name: listener_http
+    address:
+      socket_address: { address: 0.0.0.0, port_value: 10000 } # clients (curl) call this
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: ingress_http
+          access_log:                       # one JSON line per request -> the Go viewer reads these
+          - name: envoy.access_loggers.stdout
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+              log_format:
+                json_format:
+                  time: "%START_TIME%"
+                  method: "%REQ(:METHOD)%"
+                  path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
+                  user: "%REQ(X-USER-ID)%"
+                  cluster: "%UPSTREAM_CLUSTER%"
+                  upstream: "%UPSTREAM_HOST%"     # ip:port Envoy's load balancer picked
+                  backend: "%RESP(X-BACKEND)%"    # name the backend put in its response header
+                  status: "%RESPONSE_CODE%"
+                  flags: "%RESPONSE_FLAGS%"       # e.g. UH = no healthy upstream
+                  duration_ms: "%DURATION%"
+          route_config:
+            name: local_route
+            virtual_hosts:
+            - name: backend_service
+              domains: ["*"]
+              routes:
+              - match: { prefix: "/" }
+                route:
+                  cluster: backends
+          http_filters:
+          - name: envoy.filters.http.router     # must be the last HTTP filter
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+  - name: backends
+    type: STRICT_DNS            # resolve the docker-compose service names
+    dns_lookup_family: V4_ONLY
+    connect_timeout: 1s
+    lb_policy: ROUND_ROBIN      # Phase 3: LEAST_REQUEST, RANDOM, RING_HASH, MAGLEV
+    load_assignment:
+      cluster_name: backends
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address: { address: backend1, port_value: 8080 }
+        - endpoint:
+            address:
+              socket_address: { address: backend2, port_value: 8080 }
+        - endpoint:
+            address:
+              socket_address: { address: backend3, port_value: 8080 }

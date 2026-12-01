@@ -1,0 +1,34 @@
+# One command runs the whole PoC:   docker compose up --build
+#
+# Switch the Envoy config (Phase 3) - PowerShell:
+#   $env:ENVOY_CONFIG="variants/weighted.yaml"; docker compose up -d --force-recreate envoy
+# bash / WSL:
+#   ENVOY_CONFIG=variants/weighted.yaml docker compose up -d --force-recreate envoy
+#
+# Make backend-3 slow (Phase 3.2) - PowerShell:
+#   $env:BACKEND3_DELAY_MS="300"; docker compose up -d --force-recreate backend3
+
+services:
+  backend1:
+    build: ./backend
+    environment: { NAME: backend-1, PORT: "8080" }
+    ports: ["8081:8080"]          # you can also curl a backend directly
+  backend2:
+    build: ./backend
+    environment: { NAME: backend-2, PORT: "8080" }
+    ports: ["8082:8080"]
+  backend3:
+    build: ./backend
+    environment: { NAME: backend-3, PORT: "8080", DELAY_MS: "${BACKEND3_DELAY_MS:-0}" }
+    ports: ["8083:8080"]
+
+  envoy:
+    image: envoyproxy/envoy:v1.40-latest    # stock image - NOT the Choreo Labs build
+    # --concurrency 1 = one worker thread, so round robin looks like a clean 1,2,3,1,2,3
+    command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--concurrency", "1", "--log-level", "info"]
+    volumes:
+      - ./envoy/${ENVOY_CONFIG:-envoy.yaml}:/etc/envoy/envoy.yaml:ro
+    ports:
+      - "10000:10000"   # traffic: curl http://localhost:10000/
+      - "9901:9901"     # admin:   http://localhost:9901/clusters
+    depends_on: [backend1, backend2, backend3]
