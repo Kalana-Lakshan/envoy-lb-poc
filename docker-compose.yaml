@@ -1,3 +1,4 @@
+# docker-compose.yaml - describes the 4 containers of the PoC and how they connect.
 # One command runs the whole PoC:   docker compose up --build
 #
 # Switch the Envoy config (Phase 3) - PowerShell:
@@ -7,28 +8,46 @@
 #
 # Make backend-3 slow (Phase 3.2) - PowerShell:
 #   $env:BACKEND3_DELAY_MS="300"; docker compose up -d --force-recreate backend3
+#
+# ${VAR:-default} = use the environment variable VAR from your terminal if it is
+# set and not empty, otherwise use "default". Run "docker compose config" to see
+# the file with every ${...} filled in.
+#
+# Networking: Compose puts all services on one private network (lb-poc_default)
+# and gives each a DNS name = its service name (backend1, backend2, ...).
+# That is how Envoy finds "backend1" in envoy.yaml.
 
-services:
+services:                       # each entry = one container
+
   backend1:
-    build: ./backend
-    environment: { NAME: backend-1, PORT: "8080" }
+    build: ./backend            # build an image from backend/Dockerfile (on "up --build")
+    environment: { NAME: backend-1, PORT: "8080" }   # env vars main.go reads with getenv()
     ports: ["8081:8080"]          # you can also curl a backend directly
-  backend2:
+    # "8081:8080" = Windows port 8081 -> container port 8080 (curl.exe localhost:8081 bypasses Envoy)
+
+  backend2:                     # same image, different name and Windows port
     build: ./backend
     environment: { NAME: backend-2, PORT: "8080" }
     ports: ["8082:8080"]
+
   backend3:
     build: ./backend
+    # DELAY_MS comes from $env:BACKEND3_DELAY_MS in your terminal, default 0 (no delay).
     environment: { NAME: backend-3, PORT: "8080", DELAY_MS: "${BACKEND3_DELAY_MS:-0}" }
     ports: ["8083:8080"]
 
   envoy:
     image: envoyproxy/envoy:v1.40-latest    # stock image - NOT the Choreo Labs build
+    # (image: = download a ready-made image; build: = build one from a Dockerfile)
     # --concurrency 1 = one worker thread, so round robin looks like a clean 1,2,3,1,2,3
+    # -c = which config file to load; --log-level info = how chatty Envoy's own logs are
     command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--concurrency", "1", "--log-level", "info"]
     volumes:
+      # BIND MOUNT  <file on Windows> : <path inside the container> : ro (read-only).
+      # ENVOY_CONFIG picks WHICH file; inside, Envoy always sees /etc/envoy/envoy.yaml.
       - ./envoy/${ENVOY_CONFIG:-envoy.yaml}:/etc/envoy/envoy.yaml:ro
     ports:
       - "10000:10000"   # traffic: curl http://localhost:10000/
       - "9901:9901"     # admin:   http://localhost:9901/clusters
+    # Start the backends before Envoy. (Only start ORDER - it does not wait until they are ready.)
     depends_on: [backend1, backend2, backend3]

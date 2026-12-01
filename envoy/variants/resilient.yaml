@@ -1,79 +1,133 @@
 # VARIANT: health checks + outlier detection + retries (production-like)
-# Demo: same as health.yaml; users should see almost no errors
+# Change: (1) route retry_policy: if a host fails, retry the request on another host
+#         (2) cluster health_checks (active)  (3) cluster outlier_detection (passive)
+# Demo:   same as health.yaml -> users see almost no 503s, because failed attempts are
+#         retried on a healthy backend before the user ever sees the error.
+#
+# Base: envoy.yaml (round robin). Every line marked >>> is what this variant changes;
+# everything else is identical to envoy.yaml.
+#
+# (Original header of envoy.yaml follows.)
 # envoy.yaml - stock Envoy, static config, round robin across 3 Go backends.
 # Request path:  listener -> HTTP connection manager -> route -> cluster -> LB -> endpoint
+#
+# "Static" = Envoy reads this file once at startup. To apply a change, recreate
+# the container:  docker compose up -d --force-recreate envoy
+# (Phase 5 would send the same objects over xDS from a Go control plane instead.)
+#
+# YAML basics: indentation = nesting, "- " = list item, "key: value" = a field,
+# "{ a: 1, b: 2 }" = the same as writing a: 1 and b: 2 on separate indented lines.
+
+# ---------------------------------------------------------------------------
+# ADMIN: Envoy's own control panel. NOT for user traffic.
+# Try: curl.exe localhost:9901/clusters   (per-host counters + health)
+#      curl.exe localhost:9901/config_dump (the config Envoy is really running)
+# ---------------------------------------------------------------------------
 admin:
   address:
+    # 0.0.0.0 = listen on every network interface (needed inside a container).
     socket_address: { address: 0.0.0.0, port_value: 9901 }   # curl localhost:9901/clusters
 
+# Everything below is defined in this file ("static"), not fetched from a control plane.
 static_resources:
+
+  # -------------------------------------------------------------------------
+  # LISTENERS: the "front doors" - ports where Envoy accepts connections.
+  # -------------------------------------------------------------------------
   listeners:
-  - name: listener_http
+  - name: listener_http                # any name; shows up in stats and logs
     address:
       socket_address: { address: 0.0.0.0, port_value: 10000 } # clients (curl) call this
+    # A filter chain = what to do with each accepted connection.
     filter_chains:
     - filters:
+      # NETWORK filter that understands HTTP. Without it, Envoy only sees raw TCP bytes.
       - name: envoy.filters.network.http_connection_manager
+        # typed_config = the settings of this filter. "@type" says which config type it is.
         typed_config:
           "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
-          stat_prefix: ingress_http
+          stat_prefix: ingress_http           # prefix for this listener's stats (/stats)
+
+          # ---------------------------------------------------------------
+          # ACCESS LOG: after each request, write ONE JSON line to stdout.
+          # Docker keeps stdout as the container's logs -> the Go viewer reads them.
+          # Each %...% is a placeholder ("command operator") Envoy fills in.
+          # Envoy buffers these lines, so they can appear ~1 s after the request.
+          # ---------------------------------------------------------------
           access_log:                       # one JSON line per request -> the Go viewer reads these
           - name: envoy.access_loggers.stdout
             typed_config:
               "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
               log_format:
-                json_format:
-                  time: "%START_TIME%"
-                  method: "%REQ(:METHOD)%"
-                  path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
-                  user: "%REQ(X-USER-ID)%"
-                  cluster: "%UPSTREAM_CLUSTER%"
+                json_format:                       # each key below becomes a JSON field
+                  time: "%START_TIME%"             # when the request arrived
+                  method: "%REQ(:METHOD)%"         # GET, POST, ... (:METHOD is an HTTP/2-style pseudo-header)
+                  path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"  # original path if rewritten, else the path
+                  user: "%REQ(X-USER-ID)%"         # request header sent by curl -H "X-User-Id: ..."
+                  cluster: "%UPSTREAM_CLUSTER%"    # which cluster the route chose ("backends")
                   upstream: "%UPSTREAM_HOST%"     # ip:port Envoy's load balancer picked
                   backend: "%RESP(X-BACKEND)%"    # name the backend put in its response header
-                  status: "%RESPONSE_CODE%"
-                  flags: "%RESPONSE_FLAGS%"       # e.g. UH = no healthy upstream
-                  duration_ms: "%DURATION%"
+                  status: "%RESPONSE_CODE%"        # 200, 503, ...
+                  flags: "%RESPONSE_FLAGS%"       # e.g. UH = no healthy upstream ("-" = nothing special)
+                  duration_ms: "%DURATION%"        # total time in ms, as seen by Envoy
+
+          # ---------------------------------------------------------------
+          # ROUTES: decide WHERE a request goes.
+          # ---------------------------------------------------------------
           route_config:
             name: local_route
-            virtual_hosts:
+            virtual_hosts:                   # a virtual host = rules for a set of domain names
             - name: backend_service
-              domains: ["*"]
+              domains: ["*"]                 # match any Host header (localhost:10000, ...)
               routes:
-              - match: { prefix: "/" }
+              - match: { prefix: "/" }       # every path starts with "/", so this matches everything
                 route:
-                  cluster: backends
-                  retry_policy:             # retry on another host if one fails
-                    retry_on: "5xx,connect-failure,reset"
-                    num_retries: 2
+                  cluster: backends          # send it to the cluster named "backends" below
+                  retry_policy:             # >>> retry on another host if one fails
+                    retry_on: "5xx,connect-failure,reset"   # >>> which failures trigger a retry
+                    num_retries: 2          # >>> up to 2 extra tries (3 attempts in total)
+
+          # ---------------------------------------------------------------
+          # HTTP FILTERS: a chain each request passes through (auth, rate
+          # limits, ... would go here in a real gateway).
+          # ---------------------------------------------------------------
           http_filters:
           - name: envoy.filters.http.router     # must be the last HTTP filter
+            # The router is the filter that actually forwards the request upstream.
             typed_config:
               "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
 
+  # -------------------------------------------------------------------------
+  # CLUSTERS: groups of upstream hosts. THIS is where load balancing happens.
+  # -------------------------------------------------------------------------
   clusters:
-  - name: backends
+  - name: backends              # the route above points here by this name
     type: STRICT_DNS            # resolve the docker-compose service names
-    dns_lookup_family: V4_ONLY
-    connect_timeout: 1s
-    health_checks:              # ACTIVE: Envoy probes GET /health on every host
-    - timeout: 1s
-      interval: 2s
-      unhealthy_threshold: 2    # 2 failures in a row -> unhealthy (stop sending traffic)
-      healthy_threshold: 1      # 1 success -> healthy again
-      http_health_check:
-        path: /health
-    outlier_detection:          # PASSIVE: eject hosts that fail real requests
-      consecutive_5xx: 3
-      interval: 5s
-      base_ejection_time: 15s
-      max_ejection_percent: 100
+    # (backend1 is a NAME; Docker's built-in DNS turns it into an IP like 172.19.0.2)
+    dns_lookup_family: V4_ONLY  # only ask DNS for IPv4 addresses
+    connect_timeout: 1s         # give up on a host that doesn't accept a TCP connection in 1 s
     lb_policy: ROUND_ROBIN      # Phase 3: LEAST_REQUEST, RANDOM, RING_HASH, MAGLEV
-    load_assignment:
-      cluster_name: backends
+    # ^ The load-balancing algorithm. Envoy implements it; we only choose it.
+    #   ROUND_ROBIN = each host in turn: 1, 2, 3, 1, 2, 3 ...
+    health_checks:              # >>> ACTIVE: Envoy probes GET /health on every host
+    - timeout: 1s               # >>> a probe slower than 1 s counts as a failure
+      interval: 2s              # >>> probe each host every 2 s
+      unhealthy_threshold: 2    # >>> 2 failures in a row -> unhealthy (stop sending traffic)
+      healthy_threshold: 1      # >>> 1 success -> healthy again
+      http_health_check:        # >>> probe over HTTP: 200 = healthy, anything else = failure
+        path: /health           # >>> the /health handler in backend/main.go
+    outlier_detection:          # >>> PASSIVE: eject hosts that fail real requests (no probes)
+      consecutive_5xx: 3        # >>> 3 errors (5xx) in a row from one host -> eject it
+      interval: 5s              # >>> how often Envoy evaluates the error counters
+      base_ejection_time: 15s   # >>> ejected for 15 s x (number of times ejected), then tried again
+      max_ejection_percent: 100 # >>> may eject up to 100% of hosts (default 10%, but always at least 1)
+    load_assignment:            # the list of hosts ("endpoints") in this cluster
+      cluster_name: backends    # must match the cluster name
       endpoints:
-      - lb_endpoints:
+      - lb_endpoints:           # one group (locality) holding all 3 hosts
         - endpoint:
             address:
+              # Port 8080 INSIDE the Docker network (not 8081: that is only for curl from Windows).
               socket_address: { address: backend1, port_value: 8080 }
         - endpoint:
             address:

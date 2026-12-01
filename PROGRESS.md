@@ -42,8 +42,9 @@ Phase 1 (Mon 30 Nov). Status: whole stack verified running end to end; now learn
 ## Open problems / errors (paste exact error text)
 - FIXED 30 Nov: viewer counted a fake "(none)" error request. Cause: Envoy startup line `runtime: {}`;
   the viewer cuts text before the first "{" so `{}` parsed as valid JSON. Fix: skip JSON without a "status" key.
-- Note: in Windows PowerShell 5.1, `docker compose logs ... | go run ./viewer` lost lines. Use `-follow`, or save to
-  a file first and use `Get-Content sample.log | go run ./viewer`.
+- CORRECTED 1 Dec: lines were NOT lost by PowerShell piping. Envoy buffers access-log lines and flushes them a few
+  seconds later; reading the log right after the requests shows only some of them. Wait ~5 s and read again.
+- 1 Dec: added learning comments to every project file (code unchanged; all configs re-validated, stack retested).
 
 ## Things I learned (one line each, in my own words)
 -
