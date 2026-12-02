@@ -14,8 +14,7 @@ Each backend replies `Hello from <its name>` and logs every request it gets.
 |---|---|
 | `backend/main.go` | The Go web server (one program, run 6 times with different names) |
 | `backend/Dockerfile` | How Docker builds the backend |
-| `envoy/envoy.yaml` | Main Envoy config: the routes, and the round-robin cluster for `/` |
-| `envoy/weighted.yaml` | The weighted cluster for `/orders` (loaded by `envoy.yaml`) |
+| `envoy/envoy.yaml` | Envoy config: the routes, the round-robin cluster `hello` for `/` and the weighted cluster `orders` for `/orders` |
 | `docker-compose.yaml` | Starts the 6 backends + Envoy |
 
 ## How a request travels through the load balancer
@@ -44,7 +43,7 @@ curl.exe http://localhost:10000/hello
 
 | # | What changes |
 |---|--------------|
-| 5 | The path matches the `/orders` route first, which points to the cluster `orders` (loaded from `weighted.yaml`). |
+| 5 | The path matches the `/orders` route first, which points to the cluster `orders`. |
 | 6 | Weighted round robin picks `orders-1`, `orders-2` or `orders-3`: out of every 9 requests, 5 / 3 / 1. |
 | 9-10 | The backend logs `orders-1 received GET /orders` and replies `Hello from orders-1`. |
 
@@ -84,7 +83,7 @@ docker compose down
 ```
 
 ## Change the weights
-Edit the `load_balancing_weight` numbers in `envoy/weighted.yaml`, then restart Envoy:
+Edit the `load_balancing_weight` numbers of the `orders` cluster in `envoy/envoy.yaml`, then restart Envoy:
 ```powershell
 docker compose up -d --force-recreate envoy
 ```
@@ -94,6 +93,6 @@ docker compose up -d --force-recreate envoy
 |---|---|
 | `curl` prints a PowerShell object | Use `curl.exe` |
 | Changed `main.go`, nothing changed | `docker compose up -d --build` |
-| Changed an Envoy YAML, nothing changed | `docker compose up -d --force-recreate envoy` |
+| Changed `envoy.yaml`, nothing changed | `docker compose up -d --force-recreate envoy` |
 | `no healthy upstream` | Backends not running: `docker compose ps` |
 | Envoy stops or a route fails | Read the error in `docker compose logs envoy` |

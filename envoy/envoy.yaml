@@ -1,5 +1,5 @@
-# Envoy config: / -> ROUND ROBIN over hello1-3; /orders -> WEIGHTED cluster from weighted.yaml.
-# A request flows:  listener (port 10000) -> route -> cluster "hello" -> one backend
+# Envoy config: / -> ROUND ROBIN over hello1-3; /orders -> WEIGHTED round robin over orders1-3.
+# A request flows:  listener (port 10000) -> route -> cluster ("hello" or "orders") -> one backend
 
 # Envoy's admin page (not for users). Try: curl.exe localhost:9901/clusters
 admin:
@@ -20,9 +20,8 @@ static_resources:
         typed_config:
           "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
           stat_prefix: ingress_http
-          # ROUTE: every path ("/" prefix) goes to the cluster "hello".
+          # ROUTES: /orders goes to the cluster "orders", every other path ("/") to "hello".
           route_config:
-            validate_clusters: false   # "orders" comes from weighted.yaml, loaded after this check
             virtual_hosts:
             - name: all
               domains: ["*"]
@@ -51,9 +50,18 @@ static_resources:
         - endpoint: { address: { socket_address: { address: hello2, port_value: 8080 } } }
         - endpoint: { address: { socket_address: { address: hello3, port_value: 8080 } } }
 
-# The "orders" cluster (weighted, for /orders) is loaded from weighted.yaml.
-# Envoy requires a node name before it will load clusters from a file.
-node: { id: lb-poc, cluster: lb-poc }
-dynamic_resources:
-  cds_config:
-    path_config_source: { path: /etc/envoy/weighted.yaml }
+  # CLUSTER for /orders: round robin + the weights below = WEIGHTED round robin.
+  # Weights 5:3:1 -> out of every 9 requests: 5 -> orders-1, 3 -> orders-2, 1 -> orders-3.
+  - name: orders
+    type: STRICT_DNS
+    lb_policy: ROUND_ROBIN
+    load_assignment:
+      cluster_name: orders
+      endpoints:
+      - lb_endpoints:
+        - endpoint: { address: { socket_address: { address: orders1, port_value: 8080 } } }
+          load_balancing_weight: 5   # 5 of every 9 requests
+        - endpoint: { address: { socket_address: { address: orders2, port_value: 8080 } } }
+          load_balancing_weight: 3   # 3 of every 9 requests
+        - endpoint: { address: { socket_address: { address: orders3, port_value: 8080 } } }
+          load_balancing_weight: 1   # 1 of every 9 requests

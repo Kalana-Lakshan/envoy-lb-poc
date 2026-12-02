@@ -29,8 +29,8 @@ services:
     # --concurrency 1 = one worker thread, so round robin shows a clean 1, 2, 3 order
     command: ["envoy", "-c", "/etc/envoy/envoy.yaml", "--concurrency", "1"]
     volumes:
-      # Give Envoy the whole envoy/ folder: envoy.yaml (main) + weighted.yaml (orders cluster).
-      - ./envoy:/etc/envoy:ro
+      # Give Envoy our config file.
+      - ./envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
     ports:
       - "10000:10000"   # send requests here:  curl.exe localhost:10000
       - "9901:9901"     # Envoy admin page:    curl.exe localhost:9901/clusters
