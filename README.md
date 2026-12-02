@@ -1,10 +1,11 @@
 # Envoy Load-Balancing PoC
 
-Stock Envoy (`envoyproxy/envoy:v1.40-latest`) spreads requests over three small Go backends.
+Stock Envoy (`envoyproxy/envoy:v1.40-latest`) spreads requests over small Go backends.
 You send requests from the terminal and see in each backend's log which requests it received.
 
 ```
-curl.exe  ->  Envoy :10000  ->  backend-1 / backend-2 / backend-3
+curl.exe  ->  Envoy :10000  ->  /orders  ->  orders-1 / orders-2 / orders-3     (weighted 5:3:1)
+                            ->  /        ->  backend-1 / backend-2 / backend-3  (round robin)
 ```
 
 # How a Request Travels Through the Load Balancer
@@ -74,9 +75,9 @@ docker compose logs
 |---|---|
 | `backend/main.go` | A tiny Go web server. Replies `Hello from backend-N` and logs every request |
 | `backend/Dockerfile` | How Docker builds the backend |
-| `envoy/envoy.yaml` | Envoy config: **round robin** (1, 2, 3, 1, 2, 3 ...) |
-| `envoy/weighted.yaml` | Envoy config: **weighted** round robin, 5:3:1 |
-| `docker-compose.yaml` | Starts the 3 backends + Envoy |
+| `envoy/envoy.yaml` | Main Envoy config: routes, and `/` → backend-1/2/3 with **round robin** (1, 2, 3, 1, 2, 3 ...) |
+| `envoy/weighted.yaml` | The `orders` cluster, loaded by `envoy.yaml`: `/orders` → orders-1/2/3 with **weighted** round robin, 5:3:1 |
+| `docker-compose.yaml` | Starts the 6 backends + Envoy |
 
 ## Requirements
 Docker (Rancher Desktop with the `dockerd (moby)` engine) and `curl.exe` (built into Windows).
@@ -91,7 +92,7 @@ docker compose up -d --build
 
 **Terminal 2** - watch the backends' logs live (Ctrl+C to stop watching):
 ```powershell
-docker compose logs -f backend1 backend2 backend3
+docker compose logs -f backend1 backend2 backend3 orders1 orders2 orders3
 ```
 
 **Terminal 1** - send requests:
@@ -111,13 +112,14 @@ See Envoy's per-backend request counters:
 curl.exe -s localhost:9901/clusters | findstr rq_total
 ```
 
-## Switch to weighted load balancing
+## Weighted load balancing on /orders
+`/orders` uses weighted round robin, so 9 requests go 5 / 3 / 1 to orders-1 / 2 / 3:
 ```powershell
-$env:ENVOY_CONFIG="weighted.yaml"; docker compose up -d --force-recreate envoy
+1..9 | ForEach-Object { curl.exe -s localhost:10000/orders }
 ```
-Now 9 requests go 5 / 3 / 1 to backend-1 / 2 / 3. Back to round robin:
+To change the split, edit the `load_balancing_weight` numbers in `envoy/weighted.yaml`, then restart Envoy:
 ```powershell
-$env:ENVOY_CONFIG=""; docker compose up -d --force-recreate envoy
+docker compose up -d --force-recreate envoy
 ```
 
 ## Stop everything
@@ -129,6 +131,7 @@ docker compose down
 ```powershell
 docker run --rm -v "${PWD}\envoy:/cfg:ro" envoyproxy/envoy:v1.40-latest --mode validate -c /cfg/envoy.yaml
 ```
+This checks `envoy.yaml` only. To catch mistakes in `weighted.yaml`, restart Envoy and read `docker compose logs envoy`.
 
 ## Troubleshooting
 | Symptom | Fix |

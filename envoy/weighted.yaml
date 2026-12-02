@@ -1,52 +1,20 @@
-# Envoy config: WEIGHTED round robin. Same as envoy.yaml, except each backend
-# has a weight (5:3:1), so out of every 9 requests: 5 -> backend-1, 3 -> backend-2, 1 -> backend-3.
-# Use it:  $env:ENVOY_CONFIG="weighted.yaml"; docker compose up -d --force-recreate envoy
-
-# Envoy's admin page (not for users). Try: curl.exe localhost:9901/clusters
-admin:
-  address:
-    socket_address: { address: 0.0.0.0, port_value: 9901 }
-
-static_resources:
-
-  # LISTENER: Envoy accepts requests on port 10000.
-  listeners:
-  - name: listener_http
-    address:
-      socket_address: { address: 0.0.0.0, port_value: 10000 }
-    filter_chains:
-    - filters:
-      # This filter makes Envoy understand HTTP.
-      - name: envoy.filters.network.http_connection_manager
-        typed_config:
-          "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
-          stat_prefix: ingress_http
-          # ROUTE: every path ("/" prefix) goes to the cluster "backends".
-          route_config:
-            virtual_hosts:
-            - name: all
-              domains: ["*"]
-              routes:
-              - match: { prefix: "/" }
-                route: { cluster: backends }
-          # The router forwards the request to the chosen backend.
-          http_filters:
-          - name: envoy.filters.http.router
-            typed_config:
-              "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
-
-  # CLUSTER: the group of backends, and HOW to pick one.
-  clusters:
-  - name: backends
-    type: STRICT_DNS             # find backends by their docker-compose names
-    lb_policy: ROUND_ROBIN       # round robin + the weights below = WEIGHTED round robin
-    load_assignment:
-      cluster_name: backends
-      endpoints:
-      - lb_endpoints:
-        - endpoint: { address: { socket_address: { address: backend1, port_value: 8080 } } }
-          load_balancing_weight: 5   # 5 of every 9 requests
-        - endpoint: { address: { socket_address: { address: backend2, port_value: 8080 } } }
-          load_balancing_weight: 3   # 3 of every 9 requests
-        - endpoint: { address: { socket_address: { address: backend3, port_value: 8080 } } }
-          load_balancing_weight: 1   # 1 of every 9 requests
+# The "orders" cluster, used by the /orders route in envoy.yaml.
+# envoy.yaml loads this file (see dynamic_resources there), so / stays plain round robin
+# while /orders is WEIGHTED round robin.
+# Weights 5:3:1 -> out of every 9 requests: 5 -> orders-1, 3 -> orders-2, 1 -> orders-3.
+# Change a weight: edit the number, then  docker compose up -d --force-recreate envoy
+resources:
+- "@type": type.googleapis.com/envoy.config.cluster.v3.Cluster
+  name: orders
+  type: STRICT_DNS             # find backends by their docker-compose names
+  lb_policy: ROUND_ROBIN       # round robin + the weights below = WEIGHTED round robin
+  load_assignment:
+    cluster_name: orders
+    endpoints:
+    - lb_endpoints:
+      - endpoint: { address: { socket_address: { address: orders1, port_value: 8080 } } }
+        load_balancing_weight: 5   # 5 of every 9 requests
+      - endpoint: { address: { socket_address: { address: orders2, port_value: 8080 } } }
+        load_balancing_weight: 3   # 3 of every 9 requests
+      - endpoint: { address: { socket_address: { address: orders3, port_value: 8080 } } }
+        load_balancing_weight: 1   # 1 of every 9 requests
