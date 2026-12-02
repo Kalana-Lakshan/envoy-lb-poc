@@ -1,17 +1,17 @@
-# Starts 6 backends (backend1-3 for /, orders1-3 for /orders) + Envoy:   docker compose up --build
+# Starts 6 backends (hello1-3 for /, orders1-3 for /orders) + Envoy:   docker compose up --build
 #
-# Inside Docker, Envoy reaches each backend by its service name (backend1, backend2, backend3).
+# Inside Docker, Envoy reaches each backend by its service name (hello1, hello2, hello3).
 
 services:
-  backend1:
+  hello1:
     build: ./backend                              # build from backend/Dockerfile
-    environment: { NAME: backend-1, PORT: "8080" }
-  backend2:
+    environment: { NAME: hello-1, PORT: "8080" }
+  hello2:
     build: ./backend
-    environment: { NAME: backend-2, PORT: "8080" }
-  backend3:
+    environment: { NAME: hello-2, PORT: "8080" }
+  hello3:
     build: ./backend
-    environment: { NAME: backend-3, PORT: "8080" }
+    environment: { NAME: hello-3, PORT: "8080" }
 
   # 3 more copies of the same Go server, used only by the /orders route.
   orders1:
@@ -34,4 +34,4 @@ services:
     ports:
       - "10000:10000"   # send requests here:  curl.exe localhost:10000
       - "9901:9901"     # Envoy admin page:    curl.exe localhost:9901/clusters
-    depends_on: [backend1, backend2, backend3, orders1, orders2, orders3]
+    depends_on: [hello1, hello2, hello3, orders1, orders2, orders3]

@@ -4,7 +4,7 @@ One Envoy proxy sends requests to small Go backends, using a different rule per 
 
 ```
 curl.exe  ->  Envoy :10000  ->  /orders  ->  orders-1 / orders-2 / orders-3     weighted round robin (5:3:1)
-                            ->  /        ->  backend-1 / backend-2 / backend-3  round robin (1, 2, 3, 1, 2, 3 ...)
+                            ->  /        ->  hello-1 / hello-2 / hello-3  round robin (1, 2, 3, 1, 2, 3 ...)
 ```
 
 Each backend replies `Hello from <its name>` and logs every request it gets.
@@ -31,12 +31,12 @@ curl.exe http://localhost:10000/hello
 | 2 | **Windows → Envoy container** | Rancher Desktop forwards `localhost:10000` into the Envoy container. |
 | 3 | **Envoy's listener accepts the connection** | Envoy is listening on port `10000`. |
 | 4 | **Envoy reads it as HTTP** | The HTTP connection manager parses the bytes into an HTTP request. |
-| 5 | **Envoy picks a route** | Envoy checks the routes from top to bottom. `/hello` does not match `/orders`, so it matches the `/` prefix, which points to the cluster `backends`. |
-| 6 | **The load balancer picks one backend** | Round robin picks `backend-1`, `backend-2` or `backend-3`. |
+| 5 | **Envoy picks a route** | Envoy checks the routes from top to bottom. `/hello` does not match `/orders`, so it matches the `/` prefix, which points to the cluster `hello`. |
+| 6 | **The load balancer picks one backend** | Round robin picks `hello-1`, `hello-2` or `hello-3`. |
 | 7 | **Envoy connects to that backend** | Envoy looks up the backend's IP through Docker's DNS and opens a connection. |
 | 8 | **The Go backend receives it** | The Go server matches `/` and runs the handler. |
-| 9 | **The backend logs it** | It prints `backend-2 received GET /hello`. |
-| 10 | **The backend replies** | `Hello from backend-2` goes back to Envoy. |
+| 9 | **The backend logs it** | It prints `hello-2 received GET /hello`. |
+| 10 | **The backend replies** | `Hello from hello-2` goes back to Envoy. |
 | 11 | **Envoy returns it to curl** | curl prints the reply in your terminal. |
 | 12 | **Docker shows the log** | `docker compose logs` shows what the backend printed. |
 
@@ -60,10 +60,10 @@ docker compose up -d --build
 
 Watch the backends' logs live in a second terminal (Ctrl+C to stop):
 ```powershell
-docker compose logs -f backend1 backend2 backend3 orders1 orders2 orders3
+docker compose logs -f hello1 hello2 hello3 orders1 orders2 orders3
 ```
 
-Round robin on `/` (replies go backend-1, 2, 3, 1, 2, 3):
+Round robin on `/` (replies go hello-1, 2, 3, 1, 2, 3):
 ```powershell
 1..6 | ForEach-Object { curl.exe -s localhost:10000/hello }
 ```

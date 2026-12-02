@@ -1,5 +1,5 @@
-# Envoy config: / -> ROUND ROBIN over backend1-3; /orders -> WEIGHTED cluster from weighted.yaml.
-# A request flows:  listener (port 10000) -> route -> cluster "backends" -> one backend
+# Envoy config: / -> ROUND ROBIN over hello1-3; /orders -> WEIGHTED cluster from weighted.yaml.
+# A request flows:  listener (port 10000) -> route -> cluster "hello" -> one backend
 
 # Envoy's admin page (not for users). Try: curl.exe localhost:9901/clusters
 admin:
@@ -20,7 +20,7 @@ static_resources:
         typed_config:
           "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
           stat_prefix: ingress_http
-          # ROUTE: every path ("/" prefix) goes to the cluster "backends".
+          # ROUTE: every path ("/" prefix) goes to the cluster "hello".
           route_config:
             validate_clusters: false   # "orders" comes from weighted.yaml, loaded after this check
             virtual_hosts:
@@ -31,7 +31,7 @@ static_resources:
               - match: { prefix: "/orders" }
                 route: { cluster: orders }
               - match: { prefix: "/" }
-                route: { cluster: backends }
+                route: { cluster: hello }
           # The router forwards the request to the chosen backend.
           http_filters:
           - name: envoy.filters.http.router
@@ -40,16 +40,16 @@ static_resources:
 
   # CLUSTER: the group of backends, and HOW to pick one.
   clusters:
-  - name: backends
+  - name: hello
     type: STRICT_DNS             # find backends by their docker-compose names
     lb_policy: ROUND_ROBIN       # the load balancing algorithm: 1, 2, 3, 1, 2, 3 ...
     load_assignment:
-      cluster_name: backends
+      cluster_name: hello
       endpoints:
       - lb_endpoints:
-        - endpoint: { address: { socket_address: { address: backend1, port_value: 8080 } } }
-        - endpoint: { address: { socket_address: { address: backend2, port_value: 8080 } } }
-        - endpoint: { address: { socket_address: { address: backend3, port_value: 8080 } } }
+        - endpoint: { address: { socket_address: { address: hello1, port_value: 8080 } } }
+        - endpoint: { address: { socket_address: { address: hello2, port_value: 8080 } } }
+        - endpoint: { address: { socket_address: { address: hello3, port_value: 8080 } } }
 
 # The "orders" cluster (weighted, for /orders) is loaded from weighted.yaml.
 # Envoy requires a node name before it will load clusters from a file.

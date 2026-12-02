@@ -1,5 +1,5 @@
-// A tiny web server. docker-compose.yaml runs it 3 times as backend-1, backend-2
-// and backend-3. Each copy says its own name, so you can see which one answered.
+// A tiny web server. docker-compose.yaml runs it 3 times as hello-1, hello-2
+// and hello-3. Each copy says its own name, so you can see which one answered.
 package main // "main" = this is a program you can run (it starts at func main)
 
 import (
@@ -11,7 +11,7 @@ import (
 
 func main() {
 	// Read the settings that docker-compose.yaml gives each container.
-	name := os.Getenv("NAME") // e.g. "backend-1"
+	name := os.Getenv("NAME") // e.g. "hello-1"
 	port := os.Getenv("PORT") // e.g. "8080"
 	if port == "" {
 		port = "8080" // default when PORT is not set

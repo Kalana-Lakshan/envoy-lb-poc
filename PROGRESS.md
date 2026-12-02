@@ -4,7 +4,7 @@ Deadline: Wednesday 2 Dec 2026
 
 ## Current setup
 One Envoy, 6 Go backends, started with docker-compose.
-- `/`       -> backend-1/2/3, round robin (cluster `backends` in `envoy/envoy.yaml`)
+- `/`       -> hello-1/2/3, round robin (cluster `hello` in `envoy/envoy.yaml`)
 - `/orders` -> orders-1/2/3, weighted round robin 5:3:1 (cluster `orders` in `envoy/weighted.yaml`)
 
 ## Changes so far
@@ -12,6 +12,7 @@ One Envoy, 6 Go backends, started with docker-compose.
   (scripts, viewer, other Envoy configs) are in git history (commit 898fbe5).
 - 2 Dec: added the `/orders` route with 3 new backends (orders1-3).
 - 2 Dec: `/orders` uses weighted round robin; `envoy.yaml` loads that cluster from `weighted.yaml`.
+- 2 Dec: renamed backend-1/2/3 to hello-1/2/3 and the cluster `backends` to `hello`.
 
 ## Checkpoints
 - [x] Setup (Go, Rancher Desktop, curl.exe) - 30 Nov
@@ -24,7 +25,7 @@ One Envoy, 6 Go backends, started with docker-compose.
 ## Results
 | Route | Command | Expected | Observed (2 Dec) |
 |-------|---------|----------|------------------|
-| `/` (round robin) | 6 x `curl.exe localhost:10000/hello` | backend-1, 2, 3, 1, 2, 3 | backend-1, 2, 3, 1, 2, 3 |
+| `/` (round robin) | 6 x `curl.exe localhost:10000/hello` | hello-1, 2, 3, 1, 2, 3 | hello-1, 2, 3, 1, 2, 3 |
 | `/orders` (weighted 5:3:1) | 9 x `curl.exe localhost:10000/orders` | orders-1 x5, orders-2 x3, orders-3 x1 | orders-1 x5, orders-2 x3, orders-3 x1 |
 
 ## Problems solved
