@@ -13,6 +13,17 @@ services:
     build: ./backend
     environment: { NAME: backend-3, PORT: "8080" }
 
+  # 3 more copies of the same Go server, used only by the /orders route.
+  orders1:
+    build: ./backend
+    environment: { NAME: orders-1, PORT: "8080" }
+  orders2:
+    build: ./backend
+    environment: { NAME: orders-2, PORT: "8080" }
+  orders3:
+    build: ./backend
+    environment: { NAME: orders-3, PORT: "8080" }
+
   envoy:
     image: envoyproxy/envoy:v1.40-latest          # the stock Envoy image
     # --concurrency 1 = one worker thread, so round robin shows a clean 1, 2, 3 order
@@ -23,4 +34,4 @@ services:
     ports:
       - "10000:10000"   # send requests here:  curl.exe localhost:10000
       - "9901:9901"     # Envoy admin page:    curl.exe localhost:9901/clusters
-    depends_on: [backend1, backend2, backend3]
+    depends_on: [backend1, backend2, backend3, orders1, orders2, orders3]

@@ -26,6 +26,9 @@ static_resources:
             - name: all
               domains: ["*"]
               routes:
+              # Routes are checked top to bottom, so /orders must come before "/".
+              - match: { prefix: "/orders" }
+                route: { cluster: orders }
               - match: { prefix: "/" }
                 route: { cluster: backends }
           # The router forwards the request to the chosen backend.
@@ -46,3 +49,15 @@ static_resources:
         - endpoint: { address: { socket_address: { address: backend1, port_value: 8080 } } }
         - endpoint: { address: { socket_address: { address: backend2, port_value: 8080 } } }
         - endpoint: { address: { socket_address: { address: backend3, port_value: 8080 } } }
+
+  # CLUSTER for /orders: its own 3 backends, also round robin.
+  - name: orders
+    type: STRICT_DNS
+    lb_policy: ROUND_ROBIN
+    load_assignment:
+      cluster_name: orders
+      endpoints:
+      - lb_endpoints:
+        - endpoint: { address: { socket_address: { address: orders1, port_value: 8080 } } }
+        - endpoint: { address: { socket_address: { address: orders2, port_value: 8080 } } }
+        - endpoint: { address: { socket_address: { address: orders3, port_value: 8080 } } }
