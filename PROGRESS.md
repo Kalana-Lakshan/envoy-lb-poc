@@ -2,36 +2,39 @@
 Env: OS=Windows 11  go=1.27.4  docker=29.9.2 (Rancher Desktop, dockerd/moby)  docker compose=v5.7.0  curl.exe=8.21.0  envoy image=envoyproxy/envoy:v1.40-latest
 Deadline: Wednesday 2 Dec 2026
 
-## Scope (decided 1 Dec)
-Simplified the project to the essentials: 3 Go backends + stock Envoy + docker-compose.
-- Kept: backend/ (minimal Go server + /health), envoy/envoy.yaml (round robin), envoy/weighted.yaml (5:3:1)
-- Removed: scripts/ (curl load scripts), viewer/ (Go log viewer), the other 7 Envoy variants
-  (least_request, random, ring_hash, maglev, health, outlier, resilient), go.work, .gitattributes.
-  They are still in git history (commit 898fbe5) if needed later.
-- Requests are sent with curl.exe by hand; the distribution is seen in each backend's own log
-  (`docker compose logs -f backend1 backend2 backend3`) and in Envoy's `/clusters` counters.
+## Current setup
+One Envoy, 6 Go backends, started with docker-compose.
+- `/`       -> backend-1/2/3, round robin (cluster `backends` in `envoy/envoy.yaml`)
+- `/orders` -> orders-1/2/3, weighted round robin 5:3:1 (cluster `orders` in `envoy/weighted.yaml`)
+
+## Changes so far
+- 1 Dec: simplified the project to backend/, envoy/ and docker-compose. Old extras
+  (scripts, viewer, other Envoy configs) are in git history (commit 898fbe5).
+- 2 Dec: added the `/orders` route with 3 new backends (orders1-3).
+- 2 Dec: `/orders` uses weighted round robin; `envoy.yaml` loads that cluster from `weighted.yaml`.
 
 ## Checkpoints
 - [x] Setup (Go, Rancher Desktop, curl.exe) - 30 Nov
+- [x] `/orders` route with its own 3 backends - 2 Dec
 - [ ] Backends: run, read main.go, explain, one change of my own
-- [ ] Round robin: 1-2-3 pattern in backend logs, /clusters counters
-- [ ] Weighted: 5:3:1 split observed and explained
+- [ ] Round robin on `/`: 1-2-3 pattern seen and explained
+- [ ] Weighted on `/orders`: 5:3:1 split seen and explained
 - [ ] Demo rehearsed
 
-## What works now (commands that succeed)
-- see README.md "Run it"
-
 ## Results
-| Config | Command | Expected | Observed | Explanation |
-|--------|---------|----------|----------|-------------|
-| envoy.yaml (round robin) | | | | |
-| weighted.yaml | | | | |
+| Route | Command | Expected | Observed (2 Dec) |
+|-------|---------|----------|------------------|
+| `/` (round robin) | 6 x `curl.exe localhost:10000/hello` | backend-1, 2, 3, 1, 2, 3 | backend-1, 2, 3, 1, 2, 3 |
+| `/orders` (weighted 5:3:1) | 9 x `curl.exe localhost:10000/orders` | orders-1 x5, orders-2 x3, orders-3 x1 | orders-1 x5, orders-2 x3, orders-3 x1 |
 
-## Open problems / errors (paste exact error text)
--
+## Problems solved
+- Envoy stopped: `node 'id' and 'cluster' are required` -> added `node:` to envoy.yaml
+  (needed when Envoy loads a cluster from another file).
+- Envoy stopped: `route: unknown cluster 'orders'` -> added `validate_clusters: false`
+  (Envoy checks routes before it has read weighted.yaml).
 
 ## Things I learned (one line each, in my own words)
 -
 
 ## Next step
-- Run README "Run it", read backend/main.go and envoy/envoy.yaml
+- Run README "Run it", read backend/main.go, envoy/envoy.yaml and envoy/weighted.yaml
